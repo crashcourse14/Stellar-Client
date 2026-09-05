@@ -1,7 +1,9 @@
 package net.lax1dude.eaglercraft.v1_8.minecraft;
 
-import java.util.LinkedList;
-import java.util.List;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.IdentityHashMap;
+import java.util.Map;
 
 import net.lax1dude.eaglercraft.v1_8.EagRuntime;
 import net.lax1dude.eaglercraft.v1_8.log4j.LogManager;
@@ -31,7 +33,8 @@ public class ChunkUpdateManager {
 	private int chunkUpdatesQueuedLast = 0;
 	private long chunkUpdatesTotalLastUpdate = 0l;
 	
-	private final List<ChunkCompileTaskGenerator> queue = new LinkedList<>();
+	private final Deque<ChunkCompileTaskGenerator> queue = new ArrayDeque<>();
+	private final Map<RenderChunk, ChunkCompileTaskGenerator> queuedChunks = new IdentityHashMap<>();
 
 	public ChunkUpdateManager() {
 		renderCache = new RegionRenderCacheBuilder();
@@ -75,8 +78,8 @@ public class ChunkUpdateManager {
 					this.uploadChunk(enumworldblocklayer,
 							generator.getRegionRenderCacheBuilder().getWorldRendererByLayer(enumworldblocklayer),
 							generator.getRenderChunk(), compiledchunk);
-					generator.setStatus(ChunkCompileTaskGenerator.Status.DONE);
 				}
+			generator.setStatus(ChunkCompileTaskGenerator.Status.DONE);
 			}
 		} else if (chunkcompiletaskgenerator$type == ChunkCompileTaskGenerator.Type.RESORT_TRANSPARENCY) {
 			if(!compiledchunk.isLayerEmpty(EnumWorldBlockLayer.TRANSLUCENT)) {
@@ -104,7 +107,8 @@ public class ChunkUpdateManager {
 			long millis = EagRuntime.steadyTimeMillis();
 			List<ChunkCompileTaskGenerator> droppedUpdates = null;
 			while(!queue.isEmpty()) {
-				ChunkCompileTaskGenerator generator = queue.remove(0);
+				ChunkCompileTaskGenerator generator = queue.removeFirst();
+				queuedChunks.remove(generator.getRenderChunk());
 				
 				if(!generator.canExecuteYet()) {
 					if(millis - generator.goddamnFuckingTimeout < 60000l) {
@@ -133,6 +137,9 @@ public class ChunkUpdateManager {
 	}
 
 	public boolean updateChunkLater(RenderChunk chunkRenderer) {
+		if (queuedChunks.containsKey(chunkRenderer)) {
+			return true;
+		}
 		final ChunkCompileTaskGenerator chunkcompiletaskgenerator = chunkRenderer.makeCompileTaskChunk();
 		boolean flag = queue.size() < 100;
 		if (!flag) {
@@ -141,12 +148,13 @@ public class ChunkUpdateManager {
 			chunkcompiletaskgenerator.addFinishRunnable(new Runnable() {
 				@Override
 				public void run() {
-					if(queue.remove(chunkcompiletaskgenerator)) {
+					if (queuedChunks.remove(chunkRenderer, chunkcompiletaskgenerator)) {
 						++chunkUpdatesTotal;
 					}
 				}
 			});
-			queue.add(chunkcompiletaskgenerator);
+			queuedChunks.put(chunkRenderer, chunkcompiletaskgenerator);
+			queue.addLast(chunkcompiletaskgenerator);
 			++chunkUpdatesQueued;
 		}
 		return flag;
@@ -163,6 +171,7 @@ public class ChunkUpdateManager {
 
 	public void stopChunkUpdates() {
 		queue.clear();
+		queuedChunks.clear();
 		chunkUpdatesQueued = 0;
 	}
 
@@ -179,12 +188,13 @@ public class ChunkUpdateManager {
 			chunkcompiletaskgenerator.addFinishRunnable(new Runnable() {
 				@Override
 				public void run() {
-					if(queue.remove(chunkcompiletaskgenerator)) {
+					if (queuedChunks.remove(chunkRenderer, chunkcompiletaskgenerator)) {
 						++chunkUpdatesTotal;
 					}
 				}
 			});
-			queue.add(chunkcompiletaskgenerator);
+			queuedChunks.put(chunkRenderer, chunkcompiletaskgenerator);
+			queue.addLast(chunkcompiletaskgenerator);
 			++chunkUpdatesQueued;
 			return true;
 		}else {
@@ -204,12 +214,7 @@ public class ChunkUpdateManager {
 	}
 
 	public boolean isAlreadyQueued(RenderChunk update) {
-		for(int i = 0, l = queue.size(); i < l; ++i) {
-			if(queue.get(i).getRenderChunk() == update) {
-				return true;
-			}
-		}
-		return false;
+		return queuedChunks.containsKey(update);
 	}
 
 	public String getDebugInfo() {

@@ -1,7 +1,11 @@
 #!/bin/sh
 #!/bin/sh
 
-export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+if [ -z "${JAVA_HOME:-}" ] || [ ! -x "$JAVA_HOME/bin/java" ]; then
+	JAVA_BIN=$(command -v java) || exit 1
+	JAVA_HOME=$(dirname "$(dirname "$(readlink -f "$JAVA_BIN")")")
+fi
+export JAVA_HOME
 export PATH="$JAVA_HOME/bin:$PATH"
 
 COMMIT_ID=$(git rev-parse --short HEAD)

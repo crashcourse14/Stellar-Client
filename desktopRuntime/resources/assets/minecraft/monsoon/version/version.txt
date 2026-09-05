@@ -1,1 +1,1 @@
-Apollo Client 1.8.8 (edfdd213)
+Apollo Client 1.8.8 (8528d6a4)
